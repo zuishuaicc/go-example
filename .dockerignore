@@ -1,0 +1,10 @@
+bin/
+.git/
+.idea/
+.vscode/
+coverage.out
+*.log
+README.md
+Dockerfile
+.dockerignore
+compose.yaml

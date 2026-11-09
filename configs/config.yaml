@@ -1,0 +1,45 @@
+# 应用基础配置
+app:
+  name: go-example
+  # 环境：dev / test / prod，影响 gin 运行模式与日志默认级别
+  env: dev
+
+# 日志配置（支持通过环境变量 LOG_LEVEL、LOG_ENCODING 覆盖）
+log:
+  level: info          # debug / info / warn / error
+  encoding: console     # json（生产推荐）/ console（开发推荐）
+  output_path: stdout   # stdout / stderr / 文件路径
+
+# HTTP 服务配置（环境变量覆盖：HTTP_ADDR=:9090、HTTP_SHUTDOWN_TIMEOUT=15s 等）
+http:
+  addr: ":8080"
+  read_header_timeout: 5s
+  write_timeout: 10s
+  idle_timeout: 60s
+  shutdown_timeout: 10s
+  # 反向代理场景下配置可信代理（如 ["10.0.0.0/8"]），用于正确解析 X-Forwarded-For
+  # 为空则不信任任何代理头，防止客户端伪造来源 IP
+  trusted_proxies: []
+  # CORS 允许的来源，["*"] 表示允许全部；生产环境建议显式列举
+  cors_allow_origins:
+    - "*"
+
+# PostgreSQL 数据库配置（环境变量覆盖：DATABASE_PASSWORD=xxx、DATABASE_HOST=db 等）
+# 本地启动：docker compose up -d postgres（见 compose.yaml）
+database:
+  # 完整 DSN：非空时优先于下方分段字段（云 RDS / 复杂参数场景使用）
+  # 格式示例：postgres://user:pass@host:5432/go_example?sslmode=require
+  dsn: ""
+  host: 127.0.0.1
+  port: 5432
+  user: postgres
+  # 本地密码（与宿主机 5432 上的 PostgreSQL 实例保持一致）
+  # 生产环境请用环境变量 DATABASE_PASSWORD 覆盖，不要把密码写进配置文件
+  password: "123456"
+  dbname: go_example
+  sslmode: disable          # 本地/容器内 disable；生产建议 require
+  # 连接池：控制并发连接数，防止打满 PostgreSQL 的 max_connections
+  max_open_conns: 20
+  max_idle_conns: 10
+  conn_max_lifetime: 30m    # 连接最大存活时间，规避中间设备静默断连
+  conn_max_idle_time: 5m    # 空闲连接回收时间

@@ -1,0 +1,68 @@
+# 一键编排：PostgreSQL + 应用（开发/CI 环境用，生产请用 K8s）。
+#
+# 常用命令：
+#   make stack-up               # 构建应用镜像并启动整套（含 PG 健康检查等待）
+#   docker compose logs -f app  # 查看应用日志
+#   make db-down                # 停止整套（数据卷保留）
+#   make db-reset               # 停止并清空数据卷（数据删除）
+#
+# 端口冲突时可覆盖（如本机已有 PG 占用 5432）：
+#   PG_HOST_PORT=5433 docker compose up -d --build
+#
+# 网络说明：compose 自建默认网络，服务名即主机名，
+# 应用容器内通过 DATABASE_HOST=postgres 直连数据库，不经过宿主机端口。
+services:
+  postgres:
+    image: postgres:16-alpine          # 长期支持版本，稳定可靠
+    container_name: go-example-postgres
+    restart: unless-stopped            # 异常退出自动拉起
+    environment:
+      POSTGRES_USER: postgres          # 与应用 DATABASE_USER 默认值一致
+      POSTGRES_PASSWORD: postgres      # 与应用 DATABASE_PASSWORD 默认值一致
+      POSTGRES_DB: go_example          # 与应用 DATABASE_DBNAME 默认值一致
+      TZ: Asia/Shanghai                # 容器内时区
+    ports:
+      # 宿主机端口可覆盖（默认 5432）；仅本机调试需要，应用容器走内部网络
+      - "${PG_HOST_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data # 数据持久化，容器重建不丢数据
+    healthcheck:
+      # pg_isready 探活：应用服务依赖此检查通过后才启动
+      test: ["CMD-SHELL", "pg_isready -U postgres -d go_example"]
+      interval: 5s
+      timeout: 3s
+      retries: 10                      # 连续 10 次失败标记为 unhealthy
+
+  app:
+    build:
+      context: .                       # 构建上下文（COPY 可见范围 = 项目目录）
+      dockerfile: Dockerfile           # 显式指定 Dockerfile（省略时默认为 <context>/Dockerfile）
+      args:
+        # 版本信息注入，未设置时用占位值（make stack-up 会传入真实值）
+        VERSION: ${VERSION:-dev}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+        BUILD_TIME: ${BUILD_TIME:-unknown}
+    container_name: go-example-app
+    restart: unless-stopped
+    environment:
+      APP_ENV: prod                    # 容器内按生产模式运行（gin release 模式）
+      LOG_ENCODING: json               # 容器日志用 JSON 格式，便于采集平台解析
+      # 数据库连接：host 用 compose 服务名（内置 DNS），其余与 postgres 段对齐
+      DATABASE_HOST: postgres
+      DATABASE_PASSWORD: postgres
+    ports:
+      - "${APP_PORT:-8080}:8080"       # 宿主机端口可覆盖
+    depends_on:
+      postgres:
+        # 只有 PG 健康检查通过才启动应用；应用自身还有启动探活兜底
+        condition: service_healthy
+    healthcheck:
+      # alpine 内置 busybox wget，请求存活探针
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s                 # 给迁移与种子数据留出启动时间
+
+volumes:
+  pgdata:
