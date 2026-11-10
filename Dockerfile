@@ -14,6 +14,8 @@ RUN go mod download
 
 COPY . .
 
+# 版本信息：BUILD_TIME 由 Makefile 传入 git 提交时间（而非当前时间），
+# 保证同一提交重复构建时此 ARG 值不变 → 本层缓存可命中，不产生重复缓存
 ARG VERSION=dev
 ARG GIT_COMMIT=unknown
 ARG BUILD_TIME=unknown

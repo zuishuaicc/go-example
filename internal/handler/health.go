@@ -15,7 +15,7 @@ import (
 type BuildInfo struct {
 	Version   string // 语义化版本号，如 v1.2.0；未注入时为 "dev"
 	GitCommit string // 提交哈希，可关联代码仓库的精确改动
-	BuildTime string // UTC 构建时间，判断二进制是否过旧
+	BuildTime string // 代码最后提交时间（UTC，构建时注入），判断二进制是否过旧
 }
 
 // HealthHandler 存活/就绪探针处理器。
@@ -42,7 +42,7 @@ func (h *HealthHandler) Healthz(c *gin.Context) {
 		"env":            h.app.Env,                            // 运行环境
 		"version":        h.build.Version,                      // 构建版本
 		"git_commit":     h.build.GitCommit,                    // 提交哈希
-		"build_time":     h.build.BuildTime,                    // 构建时间
+		"build_time":     h.build.BuildTime,                    // 代码最后提交时间
 		"uptime_seconds": int64(time.Since(h.start).Seconds()), // 进程运行秒数
 	})
 }

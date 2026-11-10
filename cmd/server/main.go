@@ -39,6 +39,9 @@ import (
 //
 // 未注入时保留默认值，保证本地 go run 可直接运行；注入后的值会出现在
 // /healthz 响应与启动日志中，用于版本溯源。
+// 注意：buildTime 注入的是最后一次 git 提交时间（Makefile 特意如此取值，
+// 使同提交重复构建的注入值稳定，保住 Docker 构建缓存），语义上是
+// "代码最后变更时间"而非"镜像构建时刻"。
 var (
 	version   = "dev"
 	gitCommit = "unknown"

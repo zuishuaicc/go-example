@@ -13,7 +13,7 @@
 # 应用容器内通过 DATABASE_HOST=postgres 直连数据库，不经过宿主机端口。
 services:
   postgres:
-    image: postgres:16-alpine          # 长期支持版本，稳定可靠
+    image: postgres:18-alpine          # 当前最新稳定大版本（2025-09 发布）
     container_name: go-example-postgres
     restart: unless-stopped            # 异常退出自动拉起
     environment:
@@ -25,7 +25,9 @@ services:
       # 宿主机端口可覆盖（默认 5432）；仅本机调试需要，应用容器走内部网络
       - "${PG_HOST_PORT:-5432}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data # 数据持久化，容器重建不丢数据
+      # PG18+ 必须挂到父目录：镜像的 PGDATA 是 /var/lib/postgresql/18/docker（大版本子目录），
+      # 挂 /var/lib/postgresql/data 会被入口脚本判为 unused mount 而拒绝启动
+      - pgdata:/var/lib/postgresql        # 数据持久化，容器重建不丢数据
     healthcheck:
       # pg_isready 探活：应用服务依赖此检查通过后才启动
       test: ["CMD-SHELL", "pg_isready -U postgres -d go_example"]
