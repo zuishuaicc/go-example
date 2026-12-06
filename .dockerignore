@@ -8,3 +8,7 @@ README.md
 Dockerfile
 .dockerignore
 compose.yaml
+
+# 文档站点与 Node 依赖（不参与 Go 镜像构建）
+docs/
+node_modules/

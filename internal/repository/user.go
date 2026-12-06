@@ -112,10 +112,18 @@ func (r *memoryUserRepo) List(_ context.Context, offset, limit int) ([]*model.Us
 	// 第二步：按 ID 升序排序，保证分页结果顺序稳定
 	sortUsersByID(all)
 
-	// 第三步：边界保护后切片取页
+	// 第三步：边界保护后切片取页。
+	// 负数在 service 层已被归一化，但仓储可能被直接调用，这里再兜底一次，
+	// 保证任何入参都不会触发 slice bounds panic。
 	total := len(all)
+	if offset < 0 {
+		offset = 0
+	}
 	if offset > total {
 		offset = total // 偏移量超出总数 -> 返回空页
+	}
+	if limit < 0 {
+		limit = 0
 	}
 	end := offset + limit
 	if end > total {
@@ -125,10 +133,20 @@ func (r *memoryUserRepo) List(_ context.Context, offset, limit int) ([]*model.Us
 }
 
 // Create 生成主键与创建时间后写入存储。
-// 写锁独占，保证 seq 自增与 map 写入的原子性（并发创建不会产生重复 ID）。
+// 写锁独占，保证 seq 自增、邮箱查重与 map 写入的原子性
+// （并发创建既不会产生重复 ID，也不会写入重复邮箱）。
+//
+// 邮箱唯一性在锁内检查：service 层的"先查后写"在并发下存在竞态，
+// 这里相当于数据库唯一索引的兜底，保证内存实现与 PostgreSQL 行为一致。
 func (r *memoryUserRepo) Create(_ context.Context, u *model.User) error {
 	r.mu.Lock() // 写锁：独占，读操作全部阻塞
 	defer r.mu.Unlock()
+
+	for _, existing := range r.users {
+		if existing.Email == u.Email {
+			return errno.ErrUserExists
+		}
+	}
 
 	r.seq++ // 自增主键（等价于数据库 AUTO_INCREMENT）
 	u.ID = r.seq

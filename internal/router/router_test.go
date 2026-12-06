@@ -14,7 +14,9 @@ package router_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -52,6 +54,22 @@ func newTestEngine() *gin.Engine {
 		},
 	}
 	health := handler.NewHealthHandler(cfg.App, handler.BuildInfo{Version: "test"})
+	user := handler.NewUserHandler(service.NewUserService(repository.NewInMemoryUserRepository()))
+	return router.New(cfg, health, user)
+}
+
+// newTestEngineWithReady 构造注入了就绪检查的测试引擎，用于验证 /readyz 的
+// "依赖可用 200 / 依赖故障 503" 两种分支。
+func newTestEngineWithReady(ready handler.ReadinessChecker) *gin.Engine {
+	cfg := &config.Config{
+		App: config.AppConfig{Name: "go-example-test", Env: "prod"},
+		HTTP: config.HTTPConfig{
+			Addr:             ":0",
+			CORSAllowOrigins: []string{"*"},
+			TrustedProxies:   []string{},
+		},
+	}
+	health := handler.NewHealthHandler(cfg.App, handler.BuildInfo{Version: "test"}, ready)
 	user := handler.NewUserHandler(service.NewUserService(repository.NewInMemoryUserRepository()))
 	return router.New(cfg, health, user)
 }
@@ -133,6 +151,39 @@ func TestRequestIDPropagation(t *testing.T) {
 	}
 }
 
+// TestReadyz 验证就绪探针：依赖可用返回 200，依赖故障返回 503 / 50301。
+func TestReadyz(t *testing.T) {
+	tests := []struct {
+		name       string
+		ready      handler.ReadinessChecker
+		wantStatus int
+		wantCode   int
+	}{
+		{
+			name:       "ready",
+			ready:      func(context.Context) error { return nil },
+			wantStatus: http.StatusOK,
+			wantCode:   0,
+		},
+		{
+			name:       "database down",
+			ready:      func(context.Context) error { return errors.New("db down") },
+			wantStatus: http.StatusServiceUnavailable,
+			wantCode:   50301,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w, env := request(t, newTestEngineWithReady(tt.ready), http.MethodGet, "/readyz", nil)
+			if w.Code != tt.wantStatus || env.Code != tt.wantCode {
+				t.Fatalf("readyz = (%d, code %d), want (%d, %d)",
+					w.Code, env.Code, tt.wantStatus, tt.wantCode)
+			}
+		})
+	}
+}
+
 // TestGetUser 验证详情查询成功路径：
 // 预置用户（仓储构造时写入的 Alice）应原样返回，字段值逐项核对。
 func TestGetUser(t *testing.T) {
@@ -185,6 +236,23 @@ func TestListUsers(t *testing.T) {
 	decodeData(t, env, &page)
 	if page.Total != 1 || len(page.List) != 1 {
 		t.Fatalf("total = %d, len(list) = %d, want 1/1", page.Total, len(page.List))
+	}
+}
+
+// TestListUsersNormalizesPagination 验证响应回显的是归一化后的实际参数：
+// page=0 -> 1，size=1000 -> 100，而不是原样回显非法入参。
+func TestListUsersNormalizesPagination(t *testing.T) {
+	w, env := request(t, newTestEngine(), http.MethodGet, "/api/v1/users?page=0&size=1000", nil)
+	if w.Code != http.StatusOK || env.Code != 0 {
+		t.Fatalf("list = (%d, code %d), want (200, 0)", w.Code, env.Code)
+	}
+	var page struct {
+		Page int `json:"page"`
+		Size int `json:"size"`
+	}
+	decodeData(t, env, &page)
+	if page.Page != 1 || page.Size != 100 {
+		t.Fatalf("echoed page/size = %d/%d, want 1/100", page.Page, page.Size)
 	}
 }
 

@@ -96,6 +96,8 @@ func (h *UserHandler) List(c *gin.Context) {
 	// 缺省值：page=1、size=20；非法值同样回退到默认值
 	page := parseQueryInt(c, "page", 1)
 	size := parseQueryInt(c, "size", 20)
+	// 先归一化再回显：前端看到的 page/size 必须与真正查询用的值一致
+	page, size = service.NormalizePagination(page, size)
 
 	users, total, err := h.svc.ListUsers(c.Request.Context(), page, size)
 	if err != nil {
@@ -106,8 +108,8 @@ func (h *UserHandler) List(c *gin.Context) {
 	response.OK(c, gin.H{
 		"list":  users, // 当前页数据
 		"total": total, // 总条数（前端据此计算总页数）
-		"page":  page,  // 回显实际生效的页码（越界归一化后的值）
-		"size":  size,  // 回显实际生效的每页条数
+		"page":  page,  // 实际生效的页码（越界归一化后的值）
+		"size":  size,  // 实际生效的每页条数
 	})
 }
 

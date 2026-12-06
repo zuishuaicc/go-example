@@ -2,6 +2,10 @@
 
 企业级 Go Web 服务端脚手架（Gin），开箱即用，聚焦工程规范。
 
+> 📚 **想从 0 搭建这个项目？** 完整课件见 [docs/tutorial/README.md](docs/tutorial/README.md)，共 23 章，每章都可运行、可验收。
+>
+> 本地预览站点：`cd docs && pnpm install && pnpm dev`（VitePress，默认 http://localhost:5173）。
+
 ## 特性
 
 - **Gin** 路由与分组，404/405 统一响应
@@ -14,8 +18,9 @@
 - **中间件**：链路 ID、CORS、访问日志、panic 恢复（捕获后记堆栈并返回 500）
 - **优雅退出**：SIGINT/SIGTERM 后排空在途请求，再关闭数据库连接（可配置超时）
 - **生产加固**：HTTP 读写超时、可信代理白名单、非 root Docker 运行
-- **健康探针**：`/healthz`（存活）、`/readyz`（就绪），返回构建版本信息
-- **测试**：路由层集成测试（httptest，内存仓储），`make test` 一键执行，无需数据库
+- **健康探针**：`/healthz`（存活）、`/readyz`（就绪，真实 Ping 数据库，故障返回 503），返回构建版本信息
+- **测试**：路由层集成测试 + 各层单元测试（httptest、内存仓储、并发竞态），`make test` / `make test-race` 一键执行，无需数据库
+- **CI**：GitHub Actions 自动执行格式检查、`go vet`、`go test -race`、构建与文档站构建
 
 ## 目录结构
 
@@ -39,6 +44,7 @@ go-example/
 │   └── server/                 # HTTP Server 与优雅退出
 ├── Dockerfile                  # 多阶段构建，非 root 运行
 ├── Makefile                    # 常用命令
+├── docs/                       # 课件站点（VitePress，独立 pnpm 依赖）
 └── go.mod
 ```
 
@@ -143,6 +149,9 @@ curl -s -X POST localhost:8080/api/v1/users \
 任意请求可通过 `X-Request-Id` 头携带链路 ID（缺省自动生成），该值同时出现在：
 响应体 `trace_id`、响应头 `X-Request-Id`、服务端日志 —— 排障时用它检索全链路日志。
 
+客户端传入的值会先做字符集与长度校验（仅允许 `[A-Za-z0-9._:-]`，最长 128），
+不合法时服务端丢弃并重新生成，避免日志伪造与响应头注入。
+
 ## 错误码约定
 
 | 区段 | 含义 | 示例 |
@@ -244,6 +253,8 @@ make stack-up  # 构建镜像并启动整套（PostgreSQL + 应用）
 make logs      # 查看 compose 服务日志
 make build     # 编译到 bin/（注入版本信息）
 make test      # 单元/集成测试
+make test-race # 开启竞态检测的测试
+make ci        # 本地复现 CI：格式 + vet + 竞态测试 + 构建
 make cover     # 覆盖率
 make vet       # 静态检查
 make docker    # 仅构建应用镜像

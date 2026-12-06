@@ -48,8 +48,21 @@ var (
 	buildTime = "unknown"
 )
 
-// main 进程入口：完成"配置 -> 日志 -> 装配 -> 启动"的引导过程。
+// main 进程入口：只负责把 run 的错误转成退出码。
+//
+// 为什么把逻辑放进 run 而不是直接写在 main：
+// os.Exit 会立即终止进程，跳过所有 defer（日志刷盘、数据库关闭都不会执行）。
+// 让 run 返回 error、由 main 统一退出，可以保证 defer 一定被执行。
 func main() {
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "application exited with error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+// run 完成"配置 -> 日志 -> 装配 -> 启动"的引导过程。
+// 返回非 nil 表示启动或运行失败，由 main 负责打印并退出。
+func run() error {
 	// ---- 第 1 步：解析命令行参数 ----
 	var cfgPath string
 	flag.StringVar(&cfgPath, "c", "configs/config.yaml", "配置文件路径，留空则使用内置默认值")
@@ -58,14 +71,12 @@ func main() {
 	// ---- 第 2 步：加载并校验配置（失败即退出，不带无效配置启动服务） ----
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "load config failed: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("load config: %w", err)
 	}
 
 	// ---- 第 3 步：初始化全局日志；Sync 放在 defer 中保证退出时刷盘 ----
 	if err := logger.Init(cfg.Log); err != nil {
-		fmt.Fprintf(os.Stderr, "init logger failed: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("init logger: %w", err)
 	}
 	defer func() { _ = logger.Sync() }()
 
@@ -73,8 +84,7 @@ func main() {
 	// 数据库连接：建立连接池 + 启动探活，失败即终止（不带病启动）
 	db, err := database.Open(cfg.Database)
 	if err != nil {
-		logger.S().Errorw("connect database failed", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("connect database: %w", err)
 	}
 	// 连接池在优雅退出的最后阶段关闭，保证在途请求仍能使用连接
 	defer func() {
@@ -85,25 +95,26 @@ func main() {
 
 	// 自动迁移：按模型增量建表/建索引（不会删数据，见 database.Migrate 注释）
 	if err := database.Migrate(db, &model.User{}); err != nil {
-		logger.S().Errorw("migrate database failed", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("migrate database: %w", err)
 	}
 
 	// 数据访问层：PostgreSQL 实现；仅跑测试时可换 NewInMemoryUserRepository()
 	userRepo, err := repository.NewUserRepository(db)
 	if err != nil {
-		logger.S().Errorw("init repository failed", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("init repository: %w", err)
 	}
 	// 业务逻辑层：持有仓储接口，不关心底层存储是内存还是数据库
 	userSvc := service.NewUserService(userRepo)
 	// 接口层：负责参数校验与响应组装，只依赖 service
 	userHandler := handler.NewUserHandler(userSvc)
-	// 健康探针处理器：携带应用信息与构建期版本号
+	// 健康探针处理器：携带应用信息与构建期版本号；
+	// 注入数据库探活函数后，/readyz 会真实检查连接池可用性
 	healthHandler := handler.NewHealthHandler(cfg.App, handler.BuildInfo{
 		Version:   version,
 		GitCommit: gitCommit,
 		BuildTime: buildTime,
+	}, func(ctx context.Context) error {
+		return database.Ping(ctx, db)
 	})
 
 	// ---- 第 5 步：装配中间件与路由 ----
@@ -114,14 +125,15 @@ func main() {
 	logger.S().Infow("application starting",
 		"app", cfg.App.Name,
 		"env", cfg.App.Env,
+		"addr", cfg.HTTP.Addr,
 		"version", version,
 		"commit", gitCommit,
 	)
 
 	// Run 会阻塞直到收到退出信号或监听失败
 	if err := srv.Run(context.Background()); err != nil {
-		logger.S().Errorw("application exited with error", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("run server: %w", err)
 	}
 	logger.S().Info("application exited")
+	return nil
 }

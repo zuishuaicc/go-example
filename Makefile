@@ -15,7 +15,7 @@ LDFLAGS    := -s -w \
 	-X main.gitCommit=$(GIT_COMMIT) \
 	-X main.buildTime=$(BUILD_TIME)
 
-.PHONY: build run test cover vet lint tidy docker clean db-up stack-up db-down db-reset logs prune help
+.PHONY: build run test test-race ci fmt cover vet lint tidy docker clean db-up stack-up db-down db-reset logs prune help docs-dev docs-build docs-preview
 
 help: ## 查看所有可用命令
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -48,8 +48,34 @@ build: ## 编译二进制到 bin/
 run: ## 本地运行
 	go run $(CMD) -c configs/config.yaml
 
+docs-dev: ## 启动 VitePress 文档开发服务器
+	cd docs && pnpm dev
+
+docs-build: ## 构建 VitePress 静态站点
+	cd docs && pnpm build
+
+docs-preview: ## 预览已构建的文档站点
+	cd docs && pnpm preview
+
 test: ## 运行测试
 	go test ./... -count=1
+
+test-race: ## 运行测试并开启竞态检测（CI 使用）
+	go test ./... -count=1 -race
+
+fmt: ## 格式化 Go 代码
+	gofmt -w .
+
+ci: ## 本地复现 CI：格式检查 + vet + 竞态测试 + 构建
+	@unformatted="$$(gofmt -l . | grep -v '^docs/' || true)"; \
+	if [ -n "$$unformatted" ]; then \
+		echo "以下文件未格式化，请运行 gofmt -w ."; \
+		echo "$$unformatted"; \
+		exit 1; \
+	fi
+	go vet ./...
+	go test ./... -count=1 -race
+	go build ./...
 
 cover: ## 运行测试并输出覆盖率
 	go test ./... -count=1 -coverprofile=coverage.out && go tool cover -func=coverage.out

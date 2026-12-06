@@ -19,6 +19,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
@@ -170,17 +171,77 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("database.conn_max_idle_time", 5*time.Minute)
 }
 
+// normalize 统一大小写与首尾空格，避免 "PROD "、"JSON" 这类配置被判为非法。
+func (c *Config) normalize() {
+	c.App.Name = strings.TrimSpace(c.App.Name)
+	c.App.Env = strings.ToLower(strings.TrimSpace(c.App.Env))
+	c.Log.Level = strings.ToLower(strings.TrimSpace(c.Log.Level))
+	c.Log.Encoding = strings.ToLower(strings.TrimSpace(c.Log.Encoding))
+	c.Log.OutputPath = strings.TrimSpace(c.Log.OutputPath)
+	c.HTTP.Addr = strings.TrimSpace(c.HTTP.Addr)
+	c.Database.SSLMode = strings.ToLower(strings.TrimSpace(c.Database.SSLMode))
+	for i := range c.HTTP.CORSAllowOrigins {
+		c.HTTP.CORSAllowOrigins[i] = strings.TrimSpace(c.HTTP.CORSAllowOrigins[i])
+	}
+	for i := range c.HTTP.TrustedProxies {
+		c.HTTP.TrustedProxies[i] = strings.TrimSpace(c.HTTP.TrustedProxies[i])
+	}
+}
+
 // validate 校验关键配置项，任何非法值都在启动阶段直接报错（快速失败）。
 func validate(cfg *Config) error {
+	cfg.normalize()
+
+	if cfg.App.Name == "" {
+		return fmt.Errorf("app.name must not be empty")
+	}
 	// 运行环境必须是约定值之一
 	switch cfg.App.Env {
 	case "dev", "test", "prod", "production":
 	default:
 		return fmt.Errorf("invalid app.env %q: must be dev/test/prod", cfg.App.Env)
 	}
-	// 监听地址不能为空，否则服务无法启动
+
+	// 日志配置：级别与编码在初始化前就校验，避免运行到一半才发现配置错误
+	switch cfg.Log.Level {
+	case "debug", "info", "warn", "error":
+	default:
+		return fmt.Errorf("invalid log.level %q: must be debug/info/warn/error", cfg.Log.Level)
+	}
+	switch cfg.Log.Encoding {
+	case "json", "console":
+	default:
+		return fmt.Errorf("invalid log.encoding %q: must be json/console", cfg.Log.Encoding)
+	}
+	if cfg.Log.OutputPath == "" {
+		return fmt.Errorf("log.output_path must not be empty")
+	}
+
+	// HTTP 超时：零值会关闭保护，生产环境必须显式设置正数
 	if cfg.HTTP.Addr == "" {
 		return fmt.Errorf("http.addr must not be empty")
+	}
+	if cfg.HTTP.ReadHeaderTimeout <= 0 {
+		return fmt.Errorf("http.read_header_timeout must be > 0")
+	}
+	if cfg.HTTP.WriteTimeout <= 0 {
+		return fmt.Errorf("http.write_timeout must be > 0")
+	}
+	if cfg.HTTP.IdleTimeout <= 0 {
+		return fmt.Errorf("http.idle_timeout must be > 0")
+	}
+	if cfg.HTTP.ShutdownTimeout <= 0 {
+		return fmt.Errorf("http.shutdown_timeout must be > 0")
+	}
+	for _, origin := range cfg.HTTP.CORSAllowOrigins {
+		if origin == "" {
+			return fmt.Errorf("http.cors_allow_origins contains an empty entry")
+		}
+	}
+	for _, proxy := range cfg.HTTP.TrustedProxies {
+		if !validProxy(proxy) {
+			return fmt.Errorf("http.trusted_proxies contains invalid IP/CIDR %q", proxy)
+		}
 	}
 
 	// 数据库校验：使用完整 DSN 时跳过分段字段检查
@@ -194,6 +255,35 @@ func validate(cfg *Config) error {
 		if cfg.Database.Port <= 0 || cfg.Database.Port > 65535 {
 			return fmt.Errorf("database.port %d out of range 1-65535", cfg.Database.Port)
 		}
+		switch cfg.Database.SSLMode {
+		case "disable", "allow", "prefer", "require", "verify-ca", "verify-full":
+		default:
+			return fmt.Errorf("invalid database.sslmode %q", cfg.Database.SSLMode)
+		}
+	}
+	if cfg.Database.MaxOpenConns <= 0 {
+		return fmt.Errorf("database.max_open_conns must be > 0")
+	}
+	if cfg.Database.MaxIdleConns < 0 || cfg.Database.MaxIdleConns > cfg.Database.MaxOpenConns {
+		return fmt.Errorf("database.max_idle_conns must be between 0 and max_open_conns")
+	}
+	if cfg.Database.ConnMaxLifetime < 0 {
+		return fmt.Errorf("database.conn_max_lifetime must be >= 0")
+	}
+	if cfg.Database.ConnMaxIdleTime < 0 {
+		return fmt.Errorf("database.conn_max_idle_time must be >= 0")
 	}
 	return nil
+}
+
+// validProxy 校验可信代理条目：支持单个 IP 或 CIDR，拒绝空值和非法写法。
+func validProxy(s string) bool {
+	if s == "" {
+		return false
+	}
+	if net.ParseIP(s) != nil {
+		return true
+	}
+	_, _, err := net.ParseCIDR(s)
+	return err == nil
 }

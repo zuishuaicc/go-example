@@ -56,6 +56,25 @@ func (s *UserService) GetUser(ctx context.Context, id int64) (*model.User, error
 //
 // 返回值：当前页数据、总条数（供前端分页组件使用）、错误。
 func (s *UserService) ListUsers(ctx context.Context, page, size int) ([]*model.User, int, error) {
+	page, size = NormalizePagination(page, size)
+	// 页码转偏移量：第 1 页 -> 0，第 2 页 -> size ...
+	users, total, err := s.repo.List(ctx, (page-1)*size, size)
+	if err != nil {
+		return nil, 0, err
+	}
+	return users, total, nil
+}
+
+// NormalizePagination 把外部传入的分页参数归一化到合法区间。
+//
+// 规则：
+//   - page < 1   -> 1；
+//   - size < 1   -> 20（默认）；
+//   - size > 100 -> 100（上限）。
+//
+// 导出该函数是为了让 handler 能把"实际生效的值"回显给前端，
+// 避免响应里的 page/size 与真正查询用的参数不一致。
+func NormalizePagination(page, size int) (int, int) {
 	if page < 1 {
 		page = 1
 	}
@@ -65,12 +84,7 @@ func (s *UserService) ListUsers(ctx context.Context, page, size int) ([]*model.U
 	if size > maxPageSize {
 		size = maxPageSize // 超限压到上限
 	}
-	// 页码转偏移量：第 1 页 -> 0，第 2 页 -> size ...
-	users, total, err := s.repo.List(ctx, (page-1)*size, size)
-	if err != nil {
-		return nil, 0, err
-	}
-	return users, total, nil
+	return page, size
 }
 
 // CreateUserInput 创建用户的入参。

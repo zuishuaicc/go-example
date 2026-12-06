@@ -57,9 +57,27 @@ func Open(cfg config.DatabaseConfig) (*gorm.DB, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), pingTimeout)
 	defer cancel()
 	if err := sqlDB.PingContext(ctx); err != nil {
+		// 探活失败时必须主动关闭连接池，否则已建立的连接会泄漏到进程退出
+		_ = sqlDB.Close()
 		return nil, fmt.Errorf("ping postgres %s/%s: %w", cfg.Host, cfg.DBName, err)
 	}
 	return db, nil
+}
+
+// Ping 对已有连接池做一次带 ctx 的探活，供 /readyz 就绪检查复用。
+// db 为 nil 或连接已关闭时返回错误，调用方据此返回 503。
+func Ping(ctx context.Context, db *gorm.DB) error {
+	if db == nil {
+		return fmt.Errorf("database is nil")
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return fmt.Errorf("get sql.DB: %w", err)
+	}
+	if err := sqlDB.PingContext(ctx); err != nil {
+		return fmt.Errorf("ping postgres: %w", err)
+	}
+	return nil
 }
 
 // Migrate 执行自动迁移（建表/加列/建索引）。

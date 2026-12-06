@@ -6,3 +6,8 @@ coverage.out
 .idea/
 .vscode/
 tmp/
+
+# VitePress（Node 依赖与构建产物都在 docs/）
+docs/node_modules/
+docs/.vitepress/dist/
+docs/.vitepress/cache/
