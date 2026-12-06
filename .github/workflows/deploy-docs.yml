@@ -35,15 +35,15 @@ jobs:
         working-directory: docs
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 12
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           # Node 26 是当前最新 LTS；Node 20 已 EOL，Node 22/24 处于维护期
           node-version: 26
@@ -59,10 +59,12 @@ jobs:
       # PR 只是预检查，不需要上传发布产物
       - name: Upload artifact
         if: github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           # VitePress 默认产物目录
           path: docs/.vitepress/dist
+          # 保留 .nojekyll 等隐藏文件（v5 默认会排除）
+          include-hidden-files: true
 
   deploy:
     name: Deploy to GitHub Pages
@@ -83,4 +85,4 @@ jobs:
     steps:
       - name: Deploy
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
