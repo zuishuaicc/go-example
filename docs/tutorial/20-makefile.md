@@ -253,12 +253,11 @@ make ci
 
 它依次执行：`gofmt` 检查 → `go vet` → `go test -race` → `go build`。提交前跑一遍，基本不会在 CI 上翻车。
 
-仓库还提供了 `.github/workflows/ci.yml`，在 GitHub 上自动执行同样的 Go 检查，并额外构建 VitePress 文档站点。它包含两个 job：
+仓库还提供了 `.github/workflows/ci.yml`，在 GitHub 上自动执行同样的 Go 检查。它**只负责 Go 校验**，只包含一个 job：
 
 | job | 内容 |
 |-----|------|
 | `go` | `gofmt` 检查、`go vet`、`go build`、`go test -race` |
-| `docs` | `pnpm install --frozen-lockfile`、`pnpm build` |
 
 PR 和推送到 `main/master` 都会触发；同一分支的新推送会取消旧任务，节省 CI 额度。
 

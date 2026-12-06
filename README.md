@@ -4,7 +4,7 @@
 
 > 📚 **想从 0 搭建这个项目？** 完整课件见 [docs/tutorial/README.md](docs/tutorial/README.md)，共 23 章，每章都可运行、可验收。
 >
-> 本地预览站点：`cd docs && pnpm install && pnpm dev`（VitePress，默认 http://localhost:5173）。
+> 本地预览：`cd docs && pnpm install && pnpm dev`（VitePress，http://localhost:5173/go-example/）。
 
 ## 特性
 
@@ -20,7 +20,7 @@
 - **生产加固**：HTTP 读写超时、可信代理白名单、非 root Docker 运行
 - **健康探针**：`/healthz`（存活）、`/readyz`（就绪，真实 Ping 数据库，故障返回 503），返回构建版本信息
 - **测试**：路由层集成测试 + 各层单元测试（httptest、内存仓储、并发竞态），`make test` / `make test-race` 一键执行，无需数据库
-- **CI**：GitHub Actions 自动执行格式检查、`go vet`、`go test -race`、构建与文档站构建
+- **CI**：GitHub Actions 自动执行格式检查、`go vet`、`go test -race` 与构建
 
 ## 目录结构
 

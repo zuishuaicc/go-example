@@ -7,14 +7,23 @@ import { withMermaid } from 'vitepress-plugin-mermaid'
 const require = createRequire(join(process.cwd(), 'package.json'))
 const dayjsDir = dirname(require.resolve('dayjs/package.json'))
 
+// GitHub Pages 项目站点地址是 https://<user>.github.io/<repo>/，
+// 所以 base 必须带上仓库名，否则 CSS/JS 会 404，页面白屏。
+// 本地想跑在根路径时，可临时用 DOCS_BASE=/ pnpm dev 覆盖。
+function normalizeBase(input: string): string {
+  const trimmed = input.trim()
+  if (!trimmed || trimmed === '/') return '/'
+  return `/${trimmed.replace(/^\/+|\/+$/g, '')}/`
+}
+
+const base = normalizeBase(process.env.DOCS_BASE ?? '/go-example/')
+
 const config = withMermaid(defineConfig({
   lang: 'zh-CN',
   title: '从 0 搭建企业级 Go Web 服务',
   description: '以 go-example 为蓝本的 Go 工程实战课，23 章，每章可运行、可验收。',
 
-  // 如果部署到 GitHub Pages 项目站点（https://user.github.io/repo/），
-  // 把 base 改成 '/repo/'；部署在域名根目录则保持 '/'。
-  // base: '/',
+  base,
 
   // Markdown 源目录：docs/tutorial
   srcDir: 'tutorial',

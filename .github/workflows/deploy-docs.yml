@@ -1,0 +1,86 @@
+name: Deploy Docs
+
+# 文档的构建和发布都收敛在这个工作流里：
+# - PR 改动文档：只构建，提前发现坏链/构建错误，不发布；
+# - 推送到主分支且文档有变化：构建并发布；
+# - 也可在 Actions 页面手动触发。
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'docs/**'
+      - '.github/workflows/deploy-docs.yml'
+  pull_request:
+    paths:
+      - 'docs/**'
+      - '.github/workflows/deploy-docs.yml'
+  workflow_dispatch:
+
+# 发布必须串行：两个任务同时写 Pages 会互相覆盖。
+# 这里不能用 cancel-in-progress: true，否则会取消正在进行的发布。
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+# GITHUB_TOKEN 默认只读；写 Pages 的权限只给 deploy job
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build site
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          # Node 26 是当前最新 LTS；Node 20 已 EOL，Node 22/24 处于维护期
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: docs/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build site
+        run: pnpm build
+
+      # PR 只是预检查，不需要上传发布产物
+      - name: Upload artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          # VitePress 默认产物目录
+          path: docs/.vitepress/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    # 只有默认分支推送（或默认分支上的手动触发）才发布：
+    # PR 不发布，在 feature 分支手动运行也不会误发到线上。
+    if: >-
+      github.event_name != 'pull_request' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    # 只有真正发布时才需要写 Pages 和 OIDC 令牌
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

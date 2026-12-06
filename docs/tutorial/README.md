@@ -107,7 +107,9 @@ cd docs
 pnpm dev
 ```
 
-浏览器打开 `http://localhost:5173`。
+浏览器打开 `http://localhost:5173/go-example/`。
+
+> 地址带 `/go-example/` 前缀，是由 VitePress 的 `base` 决定的；想跑在根路径可用 `DOCS_BASE=/ pnpm dev`。
 
 构建并预览静态站点：
 
@@ -117,7 +119,7 @@ pnpm build
 pnpm preview
 ```
 
-构建产物在 `docs/.vitepress/dist/`，可直接部署到 GitHub Pages、Nginx、Vercel 等静态托管。
+构建产物在 `docs/.vitepress/dist/`，预览地址是 `http://localhost:4173/go-example/`。
 
 也可以在项目根目录用 Makefile（内部会自动 `cd docs`）：
 
