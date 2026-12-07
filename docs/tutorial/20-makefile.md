@@ -27,6 +27,7 @@ make help      # 查看全部命令
 make build     # 编译到 bin/
 make test      # 跑测试
 make run       # 本地启动
+make dev       # 热重载（需安装 air）
 make docker    # 构建镜像
 ```
 
@@ -92,7 +93,7 @@ LDFLAGS    := -s -w \
 	-X main.gitCommit=$(GIT_COMMIT) \
 	-X main.buildTime=$(BUILD_TIME)
 
-.PHONY: build run test cover vet lint tidy docker clean db-up stack-up db-down db-reset logs prune help
+.PHONY: build run dev test cover vet lint tidy docker clean db-up stack-up db-down db-reset logs prune help
 
 help: ## 查看所有可用命令
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -123,6 +124,10 @@ build: ## 编译二进制到 bin/
 run: ## 本地运行
 	go run $(CMD) -c configs/config.yaml
 
+dev: ## 本地热重载（air，需先安装）
+	@command -v air >/dev/null 2>&1 || { echo "未安装 air，请执行：go install github.com/air-verse/air@latest"; exit 1; }
+	air -c .air.toml
+
 test: ## 运行测试
 	go test ./... -count=1
 
@@ -144,7 +149,7 @@ docker: ## 构建 Docker 镜像
 	docker image prune -f
 
 clean: ## 清理构建产物
-	rm -rf $(BIN_DIR) coverage.out
+	rm -rf $(BIN_DIR) tmp coverage.out
 
 prune: ## 清理空悬镜像 + 构建缓存压到 4GB 以内
 	docker image prune -f
@@ -192,6 +197,8 @@ prune: ## 清理空悬镜像 + 构建缓存压到 4GB 以内
 ```bash
 make help
 #   build      编译二进制到 bin/
+#   run        本地运行
+#   dev        本地热重载（air，需先安装）
 #   test       运行测试
 #   ...
 ```
@@ -261,6 +268,53 @@ make ci
 
 PR 和推送到 `main/master` 都会触发；同一分支的新推送会取消旧任务，节省 CI 额度。
 
+### 7. 本地热重载（可选）
+
+改一行代码就要 `Ctrl+C` 再 `make run`，调试时很打断节奏。可以用 [Air](https://github.com/air-verse/air) 监听文件变化，自动重新编译并重启。
+
+安装：
+
+```bash
+go install github.com/air-verse/air@latest
+```
+
+`go install` 会把 `air` 放到 `$(go env GOPATH)/bin`。如果提示 `air: command not found`，把它加入 `PATH`：
+
+```bash
+export PATH="$(go env GOPATH)/bin:$PATH"
+```
+
+仓库根目录的 `.air.toml` 已经配好，核心配置：
+
+```toml
+root = "."
+tmp_dir = "tmp"
+
+[build]
+cmd = "go build -o ./tmp/main ./cmd/server"
+entrypoint = ["./tmp/main", "-c", "configs/config.yaml"]
+include_ext = ["go", "yaml", "yml"]
+exclude_dir = [".git", ".github", "bin", "tmp", "docs", "node_modules"]
+send_interrupt = true
+kill_delay = 1500
+```
+
+启动（服务依赖 PostgreSQL，先确保数据库在跑）：
+
+```bash
+make db-up   # 已有可用 PostgreSQL 时可跳过
+make dev
+```
+
+保存 Go 代码后，终端会显示重新编译并重启；保存 `configs/*.yaml` 也会触发。`tmp/` 已加入 `.gitignore`，Air 退出时会自动清理。
+
+几个细节：
+
+- `entrypoint` 第一项是可执行文件，后面跟启动参数，和 `make run` 行为一致；
+- `docs/`、`node_modules/` 被排除，不会因为文档或前端依赖变化而重启；
+- `send_interrupt = true`：Air 先发 `SIGINT`，服务走第 18 章的优雅退出，再启动新进程；
+- Air 只用于本地开发，CI 和 Docker 仍然使用 `go build` 或编译好的二进制。
+
 ---
 
 ## 20.7 常见坑
@@ -292,6 +346,7 @@ Makefile 的命令行必须用 **Tab** 缩进，空格会报 `missing separator`
 1. 阅读 `make ci` 的实现，思考为什么格式检查要用 `gofmt -l` 而不是直接 `gofmt -w`。
 2. 给 CI 增加一个步骤：构建 Docker 镜像但不推送，验证 Dockerfile 可编译。
 3. 思考：为什么 `VERSION` 用 `?=` 而不是 `=`？怎样在命令行覆盖？
+4. 把 `.air.toml` 的 `delay` 改成 `0`，连续保存几次，观察重启频率的变化。
 
 ---
 
@@ -301,6 +356,7 @@ Makefile 的命令行必须用 **Tab** 缩进，空格会报 `missing separator`
 - [ ] `make build` 生成 `bin/go-example`；
 - [ ] `/healthz` 显示注入的版本；
 - [ ] `make test`、`make test-race`、`make vet`、`make ci` 通过；
+- [ ] （可选）`make dev` 能热重载，保存 Go 文件后服务自动重启；
 - [ ] 你能解释 `BUILD_TIME` 的缓存设计。
 
 下一章，我们把应用装进 Docker。

@@ -1,0 +1,39 @@
+# Air 热重载配置：仅用于本地开发，生产镜像仍然直接运行编译好的二进制。
+# 安装：go install github.com/air-verse/air@latest
+# 启动：make dev
+
+root = "."
+tmp_dir = "tmp"
+
+[build]
+# 输出到 tmp/，避免污染 bin/（bin/ 是 make build 的正式产物）
+cmd = "go build -o ./tmp/main ./cmd/server"
+# 第一项是可执行文件，后面是启动参数（与 make run 一致）
+entrypoint = ["./tmp/main", "-c", "configs/config.yaml"]
+
+# 监听 Go 源码和配置；改 yaml 也会触发重启
+include_ext = ["go", "yaml", "yml", "tpl", "tmpl"]
+exclude_dir = [".git", ".github", "bin", "tmp", "docs", "node_modules", "vendor", "testdata"]
+exclude_regex = ["_test\\.go"]
+exclude_unchanged = true
+
+# 合并短时间内的连续保存，避免编译多次
+delay = 300
+
+# 重启前先发 SIGINT，让服务走一遍优雅退出流程
+send_interrupt = true
+kill_delay = 1500
+
+# 编译错误写入 tmp/air.log
+log = "air.log"
+
+[log]
+time = true
+
+[misc]
+# 退出时清理 tmp/
+clean_on_exit = true
+
+[screen]
+clear_on_rebuild = true
+keep_scroll = true

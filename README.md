@@ -42,6 +42,7 @@ go-example/
 │   ├── handler/                # 接口层（参数校验、协议转换）
 │   ├── router/                 # 路由与中间件装配（含集成测试）
 │   └── server/                 # HTTP Server 与优雅退出
+├── .air.toml                   # Air 热重载配置（仅本地开发）
 ├── Dockerfile                  # 多阶段构建，非 root 运行
 ├── Makefile                    # 常用命令
 ├── docs/                       # 课件站点（VitePress，独立 pnpm 依赖）
@@ -65,6 +66,19 @@ make db-up      # 仅启动本地 PostgreSQL（宿主机已有 5432 实例可跳
 make tidy       # 整理依赖
 make test       # 运行测试（内存仓储，无需数据库）
 make run        # 本地启动（默认 :8080，连接 database 段配置的 PostgreSQL）
+make dev        # 热重载启动（需先安装 air，见下方说明）
+```
+
+`make dev` 使用 Air 监听 Go 源码和配置文件，保存后自动重新编译并重启，适合边改边调。首次使用先安装：
+
+```bash
+go install github.com/air-verse/air@latest
+```
+
+如果提示 `air: command not found`，把 Go 的 bin 目录加入 `PATH`：
+
+```bash
+export PATH="$(go env GOPATH)/bin:$PATH"
 ```
 
 首次启动会自动执行 `AutoMigrate` 建表（`users`），并在空表时写入演示用户 Alice。
@@ -252,6 +266,8 @@ make help      # 查看全部命令
 make stack-up  # 构建镜像并启动整套（PostgreSQL + 应用）
 make logs      # 查看 compose 服务日志
 make build     # 编译到 bin/（注入版本信息）
+make run       # 本地启动
+make dev       # 热重载启动（Air，需先安装）
 make test      # 单元/集成测试
 make test-race # 开启竞态检测的测试
 make ci        # 本地复现 CI：格式 + vet + 竞态测试 + 构建

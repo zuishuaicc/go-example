@@ -15,7 +15,7 @@ LDFLAGS    := -s -w \
 	-X main.gitCommit=$(GIT_COMMIT) \
 	-X main.buildTime=$(BUILD_TIME)
 
-.PHONY: build run test test-race ci fmt cover vet lint tidy docker clean db-up stack-up db-down db-reset logs prune help docs-dev docs-build docs-preview
+.PHONY: build run dev test test-race ci fmt cover vet lint tidy docker clean db-up stack-up db-down db-reset logs prune help docs-dev docs-build docs-preview
 
 help: ## 查看所有可用命令
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -47,6 +47,10 @@ build: ## 编译二进制到 bin/
 
 run: ## 本地运行
 	go run $(CMD) -c configs/config.yaml
+
+dev: ## 本地热重载（air，需先安装）
+	@command -v air >/dev/null 2>&1 || { echo "未安装 air，请执行：go install github.com/air-verse/air@latest"; exit 1; }
+	air -c .air.toml
 
 docs-dev: ## 启动 VitePress 文档开发服务器
 	cd docs && pnpm dev
@@ -96,7 +100,7 @@ docker: ## 构建 Docker 镜像（显式指定根目录的 Dockerfile）
 	docker image prune -f
 
 clean: ## 清理构建产物
-	rm -rf $(BIN_DIR) coverage.out
+	rm -rf $(BIN_DIR) tmp coverage.out
 
 prune: ## 清理空悬镜像 + 把构建缓存压到 4GB 以内（超出自动删最久未用的）
 	docker image prune -f
